@@ -8,7 +8,7 @@ The repository can be publicly inspectable while student data stays private. Nev
 
 ## Vercel import settings
 
-1. Push the reviewed local changes to `MV194/ai-tutor-platform`. This implementation has not pushed them for you.
+1. Push reviewed changes to `MV194/ai-tutor-platform`. The initial application baseline is now committed and pushed to this private repository.
 2. In Vercel, choose Add New → Project and import that GitHub repository. Authorize the repository in Vercel's GitHub integration if needed.
 3. Set Framework Preset to Vite. Use the repository root (`.`), where `package.json` and `vercel.json` live. The local folder happens to be named `source`; do not choose a nonexistent `source/` directory in the GitHub repository.
 4. The checked-in configuration sets build command `npm run build:web`, output directory `dist`, and a Node function for API routes. Use Node 22. Vercel builds the API function separately; it does not run `npm start` or the Vite development server.
@@ -60,4 +60,5 @@ The Vercel function adapter and local builds can be checked without a Vercel acc
 - [Vercel Function limits](https://vercel.com/docs/functions/limitations)
 - [Function duration configuration](https://vercel.com/docs/functions/configuring-functions/duration)
 - [Supabase signed uploads](https://supabase.com/docs/reference/javascript/storage-from-createsigneduploadurl)
+
 

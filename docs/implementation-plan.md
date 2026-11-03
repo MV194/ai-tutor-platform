@@ -49,3 +49,7 @@ Preferred deployment is now Vercel connected to GitHub. `api/index.ts` exports t
 Uploads now go directly to private Supabase Storage through scoped signed URLs. Server finalization verifies the authenticated owner/assessment path, actual bytes, MIME signature and length before transactional registration through migration 003. This avoids Vercel's 4.5 MB request payload ceiling while retaining 10 MB files. Registered document counts and aggregate sizes are checked under an assessment row lock. Unregistered uploads remain private and are included in deletion.
 
 A GitHub Actions workflow is included for Linux/Windows type-check, tests and builds. It has not been pushed or executed remotely. Local verification after these changes: type-check passed; frontend and standalone builds passed (large chunk warning remains); 15 tests passed, 1 Supabase integration test skipped. Vercel preview deployment, signed-upload CORS and all real-service checks are still required. No push or deployment was performed.
+
+## Private repository setup — 2026-11-03
+
+Created https://github.com/MV194/ai-tutor-platform as a private repository and pushed the application baseline. The local `origin` tracks it; `upstream` preserves the original AI Studio source repository. Added Node 22 version guidance, consistent text line endings and a multiple-device clone/pull/branch/push guide. GitHub Actions has started its first checks; this does not verify Supabase/Gemini or deployment.
