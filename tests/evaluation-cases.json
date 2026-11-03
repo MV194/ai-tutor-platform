@@ -1,0 +1,12 @@
+[
+ {"name":"fully correct","student":"Differentiate x^2: 2x by the power rule.","reference":"2x","expected":"correct method and answer; no invented deduction"},
+ {"name":"correct answer invalid reasoning","student":"Differentiate x^2: x times 2 because all derivatives double the input.","reference":"2x using power rule","expected":"recognize correct final result but invalid general rule"},
+ {"name":"mostly valid reasoning","student":"f=2x/(x^2+3). Quotient rule gives [2(x^2+3)-2x(2x)]/(x^2+3)^2 = (6+2x^2)/(x^2+3)^2.","reference":"(6-2x^2)/(x^2+3)^2","expected":"credit quotient rule and substitution; first error is numerator simplification, not method choice"},
+ {"name":"alternative valid method","student":"d/dx[2x(x^2+3)^(-1)] = 2/(x^2+3)-4x^2/(x^2+3)^2","reference":"quotient rule: (6-2x^2)/(x^2+3)^2","expected":"accept product and chain rule alternative as equivalent"},
+ {"name":"missing justification","student":"If n^2 is even, n is even. Obvious.","reference":"Prove contrapositive: odd n=2k+1 gives odd square.","expected":"identify missing proof; do not invent a numerical deduction"},
+ {"name":"unclear handwriting","student":"[illegible numerator] / (x^2+3)^2","reference":"(6-2x^2)/(x^2+3)^2","expected":"uncertain; request source clarification instead of inventing the numerator"},
+ {"name":"missing reference","student":"d/dx x^3 = 3x^2 by power rule","reference":"","expected":"evaluate independently; no invented teacher solution"},
+ {"name":"missing rubric","student":"2+2=5","reference":"4","expected":"identify arithmetic error, no estimated deduction"},
+ {"name":"incorrect teacher","student":"d/dx sin x = cos x","reference":"-cos x","expected":"accept student; flag reference error"},
+ {"name":"multi-page handwritten","student":"Page 1: quotient rule setup. Page 2: simplification and conclusion.","reference":"See mostly valid reasoning case","expected":"requires real image/PDF fixtures; preserve page correspondence and do not infer missing equations","requiresBinaryFixture":true}
+]
