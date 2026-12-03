@@ -4,7 +4,7 @@ import express, {
   type NextFunction,
 } from "express";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { uploadMetadataSchema, validateStoragePath } from "../shared/uploads";
+import { uploadMetadataSchema, validateStoragePath } from "../shared/uploads.js";
 import { rateLimit } from "express-rate-limit";
 import { randomUUID } from "node:crypto";
 import pdf from "pdf-parse/lib/pdf-parse.js";
@@ -14,9 +14,9 @@ import {
   questionsSchema,
   validateAnalysis,
   validateSourceReferences,
-} from "../shared/contracts";
-import { validateFile } from "./files";
-import { GeminiProvider, extractionPrompt, analysisPrompt } from "./provider";
+} from "../shared/contracts.js";
+import { validateFile } from "./files.js";
+import { GeminiProvider, extractionPrompt, analysisPrompt } from "./provider.js";
 
 export const api = express.Router();
 const provider = new GeminiProvider();

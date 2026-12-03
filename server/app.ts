@@ -1,5 +1,5 @@
 import express from "express";
-import { api } from "./api";
+import { api } from "./api.js";
 
 // No port listener or Vite imports: reusable by local Node and Vercel Functions.
 export function createApp() {
