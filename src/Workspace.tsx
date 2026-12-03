@@ -1,6 +1,13 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { supabase, request, uploadDocument } from "./platform";
+import {
+  supabase,
+  request,
+  uploadDocument,
+  authCallbackError,
+} from "./platform";
+import { observeAuth } from "./auth";
+import { AuthPanel } from "./AuthPanel";
 import { renderRichAcademicText } from "./utils/markdownParser";
 import type { Feedback } from "../shared/contracts";
 import { AssessmentChat } from "./AssessmentChat";
@@ -51,6 +58,10 @@ export default function Workspace() {
   >([]);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [recovery, setRecovery] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(
+    authCallbackError,
+  );
+  const lastUserId = useRef<string | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [preview, setPreview] = useState<{
     url: string;
@@ -62,20 +73,27 @@ export default function Workspace() {
       setLoaded(true);
       return;
     }
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setLoaded(true);
+    return observeAuth(supabase, {
+      onSession(next) {
+        const id = next?.user.id ?? null;
+        if (lastUserId.current !== id) {
+          setItems([]);
+          setDetail(null);
+          setFeedback([]);
+          setQuestions([]);
+          setPreview(null);
+          setNotice("");
+          setError("");
+        }
+        lastUserId.current = id;
+        if (next) setSessionError(null);
+        setSession(next);
+      },
+      onRecovery: () => setRecovery(true),
+      onSignOut: () => setRecovery(false),
+      onReady: () => setLoaded(true),
+      onError: setSessionError,
     });
-    const { data } = supabase.auth.onAuthStateChange((event, s) => {
-      setSession(s);
-      if (event === "SIGNED_OUT") {
-        setItems([]);
-        setDetail(null);
-        setFeedback([]);
-      }
-      if (event === "PASSWORD_RECOVERY") setRecovery(true);
-    });
-    return () => data.subscription.unsubscribe();
   }, []);
   async function run(fn: () => Promise<void>) {
     setBusy(true);
@@ -90,13 +108,17 @@ export default function Workspace() {
     }
   }
   async function refresh() {
-    setItems(await request("/assessments"));
+    const owner = lastUserId.current;
+    const assessments = await request("/assessments");
+    if (owner && owner === lastUserId.current) setItems(assessments);
   }
   useEffect(() => {
     if (session) void run(refresh);
   }, [session?.user.id]);
   async function open(id: string) {
+    const owner = lastUserId.current;
     const d = await request(`/assessments/${id}`);
+    if (!owner || owner !== lastUserId.current) return;
     setDetail(d);
     setQuestions(d.questions);
     setFeedback([]);
@@ -146,116 +168,19 @@ export default function Workspace() {
         <p>No sample student data is displayed.</p>
       </main>
     );
-  if (!session || recovery)
+  if (!session || recovery) {
     return (
-      <main className="auth">
-        <span className="eyebrow">AI TUTOR / YOUR NEXT STEP</span>
-        <h1>
-          Understand the mistake.
-          <br />
-          Build the skill.
-        </h1>
-        <p>A private place to review your work and learn what to try next.</p>
-        {alerts}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const f = new FormData(e.currentTarget);
-            void run(async () => {
-              if (recovery) {
-                const r = await supabase!.auth.updateUser({
-                  password: String(f.get("password")),
-                });
-                if (r.error) throw r.error;
-                setRecovery(false);
-                setNotice("Password updated");
-                return;
-              }
-              const r = await supabase!.auth.signInWithPassword({
-                email: String(f.get("email")),
-                password: String(f.get("password")),
-              });
-              if (r.error) throw r.error;
-            });
-          }}
-        >
-          {!recovery && (
-            <label>
-              Email
-              <input name="email" type="email" autoComplete="email" required />
-            </label>
-          )}
-          <label>
-            Password
-            <input
-              name="password"
-              type="password"
-              autoComplete={recovery ? "new-password" : "current-password"}
-              minLength={10}
-              required
-            />
-          </label>
-          <button disabled={busy}>
-            {recovery ? "Save new password" : "Sign in"}
-          </button>
-          {!recovery && (
-            <>
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={(e) => {
-                  const form = e.currentTarget.form!;
-                  if (!form.reportValidity()) return;
-                  const f = new FormData(form);
-                  void run(async () => {
-                    const r = await supabase!.auth.signUp({
-                      email: String(f.get("email")),
-                      password: String(f.get("password")),
-                      options: { emailRedirectTo: location.origin },
-                    });
-                    if (r.error) throw r.error;
-                    setNotice(
-                      "Check your email to verify your account before signing in.",
-                    );
-                  });
-                }}
-              >
-                Create account
-              </button>
-              <button
-                type="button"
-                className="link"
-                disabled={busy}
-                onClick={(e) => {
-                  const email =
-                    e.currentTarget.form!.querySelector<HTMLInputElement>(
-                      "[name=email]",
-                    )!;
-                  if (!email.reportValidity()) return;
-                  void run(async () => {
-                    const r = await supabase!.auth.resetPasswordForEmail(
-                      email.value,
-                      { redirectTo: location.origin },
-                    );
-                    if (r.error) throw r.error;
-                    setNotice(
-                      "If an account exists, a reset link has been sent.",
-                    );
-                  });
-                }}
-              >
-                Reset password
-              </button>
-            </>
-          )}
-        </form>
-        <small>
-          Your work stays in your account. AI findings can be wrong; review
-          important conclusions.
-        </small>
-      </main>
+      <AuthPanel
+        client={supabase}
+        recovery={recovery}
+        initialError={sessionError}
+        onRecoveryComplete={() => {
+          setRecovery(false);
+          setNotice("Password updated.");
+        }}
+      />
     );
+  }
   return (
     <div className="workspace">
       <aside>

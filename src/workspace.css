@@ -339,3 +339,7 @@ progress {
   width: 100%;
   accent-color: #176b61;
 }
+.auth-navigation {
+  display: grid;
+  gap: 10px;
+}
