@@ -1,5 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
+import { authLinkError } from "./auth";
 const env = (import.meta as unknown as { env: Record<string, string> }).env;
+// Capture link errors before SDK initialization consumes the URL fragment.
+export const authCallbackError =
+  typeof window === "undefined" ? null : authLinkError(window.location.href);
 export const supabase =
   env.VITE_SUPABASE_URL && env.VITE_SUPABASE_ANON_KEY
     ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY)

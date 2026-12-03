@@ -53,3 +53,11 @@ A GitHub Actions workflow is included for Linux/Windows type-check, tests and bu
 ## Private repository setup — 2026-11-03
 
 Created https://github.com/MV194/ai-tutor-platform as a private repository and pushed the application baseline. The local `origin` tracks it; `upstream` preserves the original AI Studio source repository. Added Node 22 version guidance, consistent text line endings and a multiple-device clone/pull/branch/push guide. GitHub Actions has started its first checks; this does not verify Supabase/Gemini or deployment.
+
+## Authentication repair — 2026-12-03
+
+Separated sign-in, registration, confirmation resend, reset requests and recovery password updates. Existing passwords are no longer rejected by the new-password minimum. Signup and resend messages avoid promising delivery or revealing account existence; registering again does not reset an existing password. SDK errors now explain invalid credentials, confirmation requirements and email-provider limits. Email redirects discard callback tokens and query strings.
+
+Auth subscriptions handle recovery, cleanup, bootstrap failures and stale session responses. Identity changes clear loaded assessment state; late assessment list/detail responses are ignored after an identity change. Added 13 SDK-backed mocked auth tests. Browser navigation verified sign-in, registration, reset and confirmation forms without sending real emails. Actual email delivery and recovery-link completion still require configured Supabase email delivery and an authorized user's end-to-end check. No Supabase auth settings or production accounts were changed.
+
+Local automated checks: 29 tests passed, 1 real Supabase RLS integration test skipped for missing disposable-user configuration; type-check and TypeScript lint passed. These mocked auth tests verify request behavior and state transitions, not live email delivery.
