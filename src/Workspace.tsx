@@ -35,7 +35,6 @@ type Detail = {
     document_type: string;
     file_metadata: { name: string; mime: string };
   }[];
-  runs: { id: string; status: string; error_details: string | null }[];
 };
 export default function Workspace() {
   const [session, setSession] = useState<Session | null>(null),
@@ -329,7 +328,7 @@ export default function Workspace() {
                 <h2>Start with the work you’ve already done.</h2>
                 <p>
                   Upload your assessment, add an optional reference solution,
-                  and review the extracted questions before analysis.
+                  and review the extracted questions before discussing them with the tutor.
                 </p>
               </div>
               <button onClick={() => setView("Upload Assessment")}>
@@ -473,11 +472,10 @@ export default function Workspace() {
         )}
         {detail && view === "Assessment" && (
           <>
-            <div className="title-row">
+            <div className="title-row assessment-title">
               <div>
-                <span className="eyebrow">
-                  {detail.assessment.subject} / {detail.assessment.status}
-                </span>
+                <span className="eyebrow">{detail.assessment.subject}</span>{" "}
+                <span className="pill assessment-status">{detail.assessment.status}</span>
                 <h1>{detail.assessment.title}</h1>
               </div>
               <button
@@ -488,6 +486,8 @@ export default function Workspace() {
                 Refresh
               </button>
             </div>
+            <div className="assessment-layout">
+              <div className="assessment-workflow">
             <section>
               <h2>1. Original documents</h2>
               {preview && (
@@ -526,7 +526,7 @@ export default function Workspace() {
                 PDF, PNG or JPEG · 10 MB per file · 8 files · 20 pages per PDF ·
                 30 MB total for processing.
               </p>
-              <ul>
+              <ul className="originals-list">
                 {detail.documents.map((d) => (
                   <li key={d.id}>
                     <button
@@ -544,7 +544,9 @@ export default function Workspace() {
                         })
                       }
                     >
-                      {d.document_type}: {d.file_metadata.name} ↗
+                      <span className="pill">{d.document_type === "student" ? "Student work" : d.document_type === "teacher" ? "Teacher solution" : "Rubric"}</span>
+                      <span>{d.file_metadata.name}</span>
+                      <span aria-hidden="true">↗</span>
                     </button>
                   </li>
                 ))}
@@ -751,7 +753,7 @@ export default function Workspace() {
                       );
                       await reload();
                       setNotice(
-                        "Extraction confirmed. You can now analyze this revision.",
+                        "Questions confirmed. You can use them in the assessment tutor.",
                       );
                     })
                   }
@@ -760,43 +762,9 @@ export default function Workspace() {
                 </button>
               </section>
             )}
-            {!!questions.length && (
-              <section>
-                <h2>3. Compare reasoning</h2>
-                <p>
-                  AI feedback is advisory. Mathematical findings have not been
-                  independently verified by a symbolic engine. Grading estimates
-                  require a rubric and are never official marks.
-                </p>
-                {detail.runs[0]?.status === "failed" && (
-                  <p className="alert">{detail.runs[0].error_details}</p>
-                )}
-                <button
-                  disabled={
-                    busy ||
-                    !["ready", "failed", "analyzing"].includes(
-                      detail.assessment.status,
-                    )
-                  }
-                  onClick={() =>
-                    void run(async () => {
-                      await request(
-                        `/assessments/${detail.assessment.id}/analyze`,
-                        "POST",
-                      );
-                      await reload();
-                    })
-                  }
-                >
-                  {detail.assessment.status === "analyzing"
-                    ? "Recover interrupted run (after 10 minutes)"
-                    : "Run AI comparison"}
-                </button>
-              </section>
-            )}
             {detail.assessment.status === "complete" && (
               <section>
-                <h2>4. Think First</h2>
+                <h2>Review saved feedback</h2>
                 <p>
                   Before viewing feedback, try locating and correcting the first
                   error yourself. You can skip this at any time without penalty.
@@ -938,19 +906,19 @@ export default function Workspace() {
                           { reason },
                         );
                         setNotice(
-                          "Report saved. Correct the extraction or add your concern under Remaining uncertainty, then save and confirm a new revision for reanalysis.",
+                          "Report saved. You can ask the tutor to review the question again.",
                         );
                       });
                   }}
                 >
-                  Report feedback / request reanalysis
+                  Report feedback
                 </button>
               </section>
             ))}
-            <AssessmentChat
-              key={detail.assessment.id}
-              id={detail.assessment.id}
-            />
+
+              </div>
+              <AssessmentChat key={detail.assessment.id} id={detail.assessment.id} />
+            </div>
             <button
               className="danger"
               disabled={busy}

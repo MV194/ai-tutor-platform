@@ -7,7 +7,7 @@
 - Added migrations for private assessments, documents, question revisions, run history, question feedback, profiles, diagnosis attempts, reports and tutor messages, with RLS and same-owner foreign keys.
 - Added server-validated private uploads and signed review links, PDF native extraction plus multimodal processing, question matching, ambiguity flags and editable extraction.
 - Added server provider abstraction, schema-validated comparison, unofficial rubric estimates, duplicate-run protection, daily analysis caps, transactional result persistence and stale-run retry.
-- Added question-by-question feedback reveal, Think First recording, assessment chat, feedback reports, assessment/account deletion, actual-data dashboard, empty/failure states and responsive navigation.
+- Added question-by-question feedback reveal, Think First recording, assessment chat using saved questions or original uploads before extraction, feedback reports, assessment/account deletion, actual-data dashboard, empty/failure states and responsive navigation.
 - Added local validation/API tests, opt-in real isolation tests and authored model evaluation cases. Added setup/deployment instructions and environment examples.
 
 ## Configuration gates before first-slice acceptance
@@ -53,3 +53,11 @@ A GitHub Actions workflow is included for Linux/Windows type-check, tests and bu
 ## Private repository setup — 2026-11-03
 
 Created https://github.com/MV194/ai-tutor-platform as a private repository and pushed the application baseline. The local `origin` tracks it; `upstream` preserves the original AI Studio source repository. Added Node 22 version guidance, consistent text line endings and a multiple-device clone/pull/branch/push guide. GitHub Actions has started its first checks; this does not verify Supabase/Gemini or deployment.
+
+Comparison requests structured Gemini feedback and rechecks question IDs, rubric deductions and uncertainty before saving. Invalid model feedback triggers one retry and a comparison-specific error if it still fails. The authenticated Supabase comparison workflow still requires end-to-end verification.
+
+Comparison sends batches of up to four questions to Gemini, one batch at a time. Eligible provider failures trigger a retry with smaller batches. The existing transaction saves results only after the complete assessment passes validation.
+
+When grouped feedback fails validation, comparison can retry each question separately and bind its identity on the server. Ambiguous-source confidence is capped and unsupported estimates are discarded. Invalid single-question feedback identifies the affected question without saving a partial run.
+
+The assessment UI now offers Compare my work and Improve my solution as optional, editable tutor prompts. These requests use the authenticated chat route and existing assessment context. Earlier saved standalone feedback remains available for completed assessments. The signed-in review workflow still needs end-to-end verification.

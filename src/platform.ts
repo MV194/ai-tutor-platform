@@ -5,23 +5,39 @@ export const supabase =
     ? createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_ANON_KEY)
     : null;
 export async function request(path: string, method = "GET", body?: unknown) {
-  const session = await supabase?.auth.getSession();
-  const response = await fetch(`/api${path}`, {
+  const auth = supabase?.auth;
+  if (!auth) throw new Error("Supabase is not configured.");
+  const { data: { session } } = await auth.getSession();
+  const sessionError = "Your session ended. Sign in again and reopen this assessment.";
+  if (!session) throw new Error(sessionError);
+
+  const freshToken = async () => {
+    const { data, error } = await auth.refreshSession();
+    if (error || !data.session || data.session.user.id !== session.user.id)
+      throw new Error(sessionError);
+    return data.session.access_token;
+  };
+
+  const send = (token: string) => fetch("/api" + path, {
     method,
     headers: {
-      Authorization: `Bearer ${session?.data.session?.access_token || ""}`,
-      ...(body instanceof FormData
-        ? {}
-        : { "Content-Type": "application/json" }),
+      Authorization: "Bearer " + token,
+      ...(body instanceof FormData ? {} : { "Content-Type": "application/json" }),
     },
-    body:
-      body === undefined
-        ? undefined
-        : body instanceof FormData
-          ? body
-          : JSON.stringify(body),
+    body: body instanceof FormData ? body : JSON.stringify(body),
   });
-  const data = await response.json();
+
+  // The server uses the same token for persistence after the Gemini call.
+  const longRequest = method === "POST" && /\/(analyze|extract|chat)$/.test(path);
+  const refreshFirst = longRequest && (session.expires_at ?? 0) * 1000 - Date.now() < 5 * 60_000;
+  let response = await send(refreshFirst ? await freshToken() : session.access_token);
+  let data = await response.json();
+  // This code is returned by auth middleware before any route performs a write.
+  if (response.status === 401 && data.code === "AUTH_REQUIRED" && !refreshFirst) {
+    response = await send(await freshToken());
+    data = await response.json();
+  }
+  if (response.status === 401 && data.code === "AUTH_REQUIRED") throw new Error(sessionError);
   if (!response.ok) throw new Error(data.error || "Request failed");
   return data;
 }

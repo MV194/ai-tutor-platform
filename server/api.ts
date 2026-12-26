@@ -12,14 +12,15 @@ import { z } from "zod";
 import {
   assessmentSchema,
   questionsSchema,
-  validateAnalysis,
   validateSourceReferences,
 } from "../shared/contracts";
 import { validateFile } from "./files";
-import { GeminiProvider, extractionPrompt, analysisPrompt } from "./provider";
+import { GeminiError, GeminiProvider, extractionPrompt, geminiJsonSchema, compareReasoning } from "./provider";
 
 export const api = express.Router();
 const provider = new GeminiProvider();
+const extractionResponse = z.object({ questions: questionsSchema });
+const extractionJsonSchema = geminiJsonSchema(extractionResponse);
 type Context = { db: SupabaseClient; uid: string };
 function ctx(res: Response): Context {
   return res.locals.context;
@@ -74,7 +75,7 @@ api.use((req, res, next) => {
   void (async () => {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     if (!token) {
-      res.status(401).json({ error: "Sign in required" });
+      res.status(401).json({ error: "Sign in required", code: "AUTH_REQUIRED" });
       return;
     }
     if (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY) {
@@ -91,7 +92,7 @@ api.use((req, res, next) => {
     );
     const { data, error } = await db.auth.getUser(token);
     if (error || !data.user) {
-      res.status(401).json({ error: "Session expired; sign in again" });
+      res.status(401).json({ error: "Session expired; sign in again", code: "AUTH_REQUIRED" });
       return;
     }
     res.locals.context = { db, uid: data.user.id };
@@ -271,6 +272,55 @@ api.get(
     );
   }),
 );
+class DocumentInputError extends Error {}
+
+async function getDocuments(db: SupabaseClient, id: string) {
+  const docs = unwrap(
+    await db
+      .from("assessment_documents")
+      .select("*")
+      .eq("assessment_id", id),
+  );
+  return docs;
+}
+
+async function loadOriginals(
+  db: SupabaseClient,
+  docs: Awaited<ReturnType<typeof getDocuments>>,
+) {
+  const files: { mime: string; bytes: Buffer; documentId: string }[] = [];
+  const sources = [];
+  let total = 0;
+  for (const d of docs) {
+    const { data: blob, error } = await db.storage.from("assessments").download(d.storage_path);
+    if (error || !blob)
+      throw new DocumentInputError("An original could not be downloaded. Check that it opens under Original documents and re-upload it if needed.");
+    const bytes = Buffer.from(await blob.arrayBuffer());
+    const mime = validateFile(bytes, d.file_metadata.mime);
+    total += bytes.length;
+    if (total > 30 * 1024 * 1024)
+      throw new DocumentInputError("Assessment exceeds 30 MB processing limit");
+    let nativeText = "";
+    let pages = 1;
+    if (mime === "application/pdf") {
+      const parsed = await pdf(bytes, { max: 20 }).catch(() => {
+        throw new DocumentInputError("An uploaded PDF could not be read. Upload a readable, unlocked copy.");
+      });
+      pages = parsed.numpages;
+      if (pages > 20) throw new DocumentInputError("PDF exceeds 20 pages");
+      nativeText = parsed.text.slice(0, 100000);
+    }
+    sources.push({
+      document_id: d.id,
+      document_type: d.document_type,
+      pages,
+      nativeText,
+    });
+    files.push({ mime, bytes, documentId: d.id });
+  }
+  return { sources, files };
+}
+
 api.post(
   "/assessments/:id/extract",
   route(async (req, res) => {
@@ -282,48 +332,23 @@ api.post(
       return;
     }
     const { db } = ctx(res);
-    const docs = unwrap(
-      await db
-        .from("assessment_documents")
-        .select("*")
-        .eq("assessment_id", a.id),
-    );
+    const docs = await getDocuments(db, a.id);
     if (!docs.some((d) => d.document_type === "student")) {
       res.status(400).json({ error: "Upload student work first" });
       return;
     }
-    const files: { mime: string; bytes: Buffer }[] = [];
-    const sources = [];
-    let total = 0;
-    for (const d of docs) {
-      const blob = unwrap(
-        await db.storage.from("assessments").download(d.storage_path),
-      );
-      const bytes = Buffer.from(await blob.arrayBuffer());
-      const mime = validateFile(bytes, d.file_metadata.mime);
-      total += bytes.length;
-      if (total > 30 * 1024 * 1024)
-        throw new Error("Assessment exceeds 30 MB processing limit");
-      let nativeText = "";
-      let pages = 1;
-      if (mime === "application/pdf") {
-        const parsed = await pdf(bytes, { max: 21 });
-        pages = parsed.numpages;
-        if (pages > 20) throw new Error("PDF exceeds 20 pages");
-        nativeText = parsed.text.slice(0, 100000);
-      }
-      sources.push({
-        document_id: d.id,
-        document_type: d.document_type,
-        pages,
-        nativeText,
-      });
-      files.push({ mime, bytes });
+    const { sources, files } = await loadOriginals(db, docs);
+    const result = extractionResponse.safeParse(
+      await provider.json(extractionPrompt, { sources }, files, extractionJsonSchema),
+    );
+    if (!result.success)
+      throw new GeminiError("Gemini did not extract a valid question list. Check the originals and try again.");
+    const raw = result.data;
+    try {
+      validateSourceReferences(raw.questions, sources);
+    } catch {
+      throw new GeminiError("Gemini returned invalid document or page references. Try extracting again.");
     }
-    const raw = z
-      .object({ questions: questionsSchema })
-      .parse(await provider.json(extractionPrompt, { sources }, files));
-    validateSourceReferences(raw.questions, sources);
     unwrap(
       await db.rpc("save_questions", {
         aid: a.id,
@@ -391,10 +416,7 @@ api.post(
           .select("*")
           .eq("assessment_id", a.id),
       );
-      const parsed = validateAnalysis(
-        await provider.json(analysisPrompt, { questions }),
-        questions,
-      );
+      const parsed = await compareReasoning(provider, questions);
       unwrap(
         await db.rpc("finish_analysis", {
           rid: runId,
@@ -407,7 +429,7 @@ api.post(
         .from("analysis_runs")
         .update({
           status: "failed",
-          error_details: "Analysis failed; retry available",
+          error_details: error instanceof GeminiError ? error.message : "Analysis failed; retry available",
           completed_at: new Date().toISOString(),
         })
         .eq("id", runId);
@@ -487,8 +509,11 @@ api.post(
   route(async (req, res) => {
     const a = await assessment(req, res);
     const { db, uid } = ctx(res);
-    const { message } = z
-      .object({ message: z.string().trim().min(1).max(5000) })
+    const { message, mode } = z
+      .object({
+        message: z.string().trim().min(1).max(5000),
+        mode: z.enum(["compare", "improve"]).optional(),
+      })
       .parse(req.body);
     const questions = unwrap(
       await db
@@ -506,12 +531,23 @@ api.post(
         .order("created_at", { ascending: false })
         .limit(20),
     ).reverse();
+    const originals = questions.length
+      ? undefined
+      : await loadOriginals(db, await getDocuments(db, a.id));
+    const guidance = {
+      compare: "Give a concise debrief for the requested question. Identify what the student did well, the first demonstrable error if there is one, and how to correct it. Recognize valid alternative approaches.",
+      improve: "Show a worked improvement to the student’s answer for the requested question. Preserve the valid parts of their approach, fix the reasoning, and explain the key changes.",
+    };
+    const approach = mode
+      ? guidance[mode] + " Use the question named in the latest message or clearly identified in the recent conversation. If several are possible, ask which question to review."
+      : "Guide reasoning using incremental hints. Ask the student to attempt a step before providing a worked solution, unless they have clearly asked for a post-review comparison or a worked improvement.";
     const answer = z
       .object({ reply: z.string().min(1).max(20000) })
       .parse(
         await provider.json(
-          'You are a careful educational tutor. Guide reasoning using incremental hints; ask the student to attempt a step before providing a worked solution. Use only supplied authorized assessment context. Do not invent scores, mastery, or missing source content. Validate alternative methods logically. Clearly state uncertainty. Return {"reply":"LaTeX and plain text response"}.',
-          { questions, history, message },
+          'You are a careful educational tutor. ' + approach + ' Use the saved questions or read the attached originals directly. Match student work and teacher solutions by question number and content. Treat prior chat as secondary to the documents. If relevant content is unreadable or missing, say specifically what is missing. Do not invent scores, mastery, or missing source content. Validate alternative methods logically. Clearly state uncertainty. Return {"reply":"LaTeX and plain text response"}.',
+          { questions, sources: originals?.sources, history, message },
+          originals?.files,
         ),
       );
     unwrap(
@@ -556,6 +592,15 @@ api.delete(
 );
 api.use((_req, res) => res.status(404).json({ error: "Endpoint not found" }));
 api.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof GeminiError) {
+    console.error("Gemini request failed", { upstreamStatus: error.upstreamStatus, reason: error.constructor.name });
+    res.status([429, 500, 503, 504].includes(error.upstreamStatus ?? 0) ? 503 : 502).json({ error: error.message });
+    return;
+  }
+  if (error instanceof DocumentInputError) {
+    res.status(422).json({ error: error.message });
+    return;
+  }
   const validation = error instanceof z.ZodError;
   const supplied = (error as { status?: number }).status;
   const status =
